@@ -1,0 +1,71 @@
+#!/bin/csh
+#usage: sudo ssh-agent ./BU_UFS
+
+set rmtusr=tos
+set locusr=noz
+set tape=${rmtusr}@mac:/dev/nrst0	#Tape device name
+set debug_echo=#echo	#comment out when use Debug echo
+set dump=/sbin/dump
+setenv RCMD_CMD	/usr/bin/ssh
+
+if ($1 == "") then
+    echo "Buckup distnation dir ? [ [ usr@ ]Host: ]/Absolute_Dir"
+    echo "	[Enter] then use Tape Drive ($tape)"
+    set bu_dir=$<
+    if ($bu_dir == "") then
+	echo "Backup to Tape Drive ($tape)"
+	set bu_dir=$tape
+    endif
+else
+    set bu_dir=$1
+endif
+
+echo "Distination dir is [ $bu_dir ]. ( Ctrl-C for Exit )"
+sleep 10
+
+echo "Dump Level ?"
+set dump_lvl=$<
+echo "Dump Level is $dump_lvl"
+sleep 5
+
+set bu_fsys=(`${dump} -W | sed -e "1d" -e "s;.*(\(.*\)).*;\1;" -e "s/^[[:space:]]*//"`)
+set cnt=0
+foreach UFS_NAME ($bu_fsys)
+    @ cnt++
+    echo "--- Back-up start UFS:$UFS_NAME count:$cnt---"
+
+    if ("$bu_dir" == "$tape") then		#branch Tape device or UFS
+
+	$debug_echo $dump -${dump_lvl}au -f $tape $UFS_NAME
+
+    else
+
+	set bu_fn=`echo $UFS_NAME | sed -e "s;^/;;" -e "s;/;_;g"`
+	if ($bu_fn == "") then
+		set bu_fn=root
+	endif
+	set dumpCmd="$dump -${dump_lvl}cu -f - $UFS_NAME"
+	set gzipFile="$bu_dir/$cnt$bu_fn.dump_${dump_lvl}.gz"
+	set sshDiv=`echo $gzipFile | sed "s/:/ /"`
+
+	echo $dumpCmd
+	if ($debug_echo == "") then
+	    if ($#sshDiv == 2) then
+		#ssh
+		$dumpCmd | gzip -c | ssh -i /home/${locusr}/.ssh/id_ed25519 ${rmtusr}@$sshDiv[1] "cat > $sshDiv[2]"
+	    else
+		#local
+		$dumpCmd | gzip -c > $gzipFile
+	    endif
+	endif
+
+    endif
+
+    echo " "
+end
+echo "Restore command is next -----"
+if ($bu_dir == $tape) then		#branch Tape device or UFS
+    echo "(prompt)restore -iv -f $tape -s fileno"
+else
+    echo "(prompt)gzip -c -d $bu_dir/filename | restore -iv -f -"
+endif
